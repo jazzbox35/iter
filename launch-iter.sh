@@ -10,8 +10,10 @@ fi
 
 source .venv/bin/activate
 
-# Install dependency if missing
+# Install dependencies if missing
 python -c "import openai" 2>/dev/null || pip install openai
+python -c "import chromadb" 2>/dev/null || python -m pip install chromadb
+python -c "from ddgs import DDGS" 2>/dev/null || python -m pip install ddgs
 
 # OpenRouter configuration
 export BASE_URL="https://openrouter.ai/api/v1"
