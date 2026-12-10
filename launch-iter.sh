@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -e
+
+cd "$(dirname "$(realpath "$0")")"
+
+# Create virtual environment if needed
+if [ ! -d .venv ]; then
+    python3 -m venv .venv
+fi
+
+source .venv/bin/activate
+
+# Install dependency if missing
+python -c "import openai" 2>/dev/null || pip install openai
+
+# OpenRouter configuration
+export BASE_URL="https://openrouter.ai/api/v1"
+export LLM_MODEL="openai/gpt-5-mini"
+export ITER_TUI=1
+
+# Request OpenRouter API key
+if [ -z "${AI_API_KEY:-}" ]; then
+    read -rsp "OpenRouter API key: " AI_API_KEY
+    echo
+    export AI_API_KEY
+fi
+
+read -rsp "Slack bot token (Enter to skip Slack): " SLACK_BOT_TOKEN
+echo
+SLACK_CHANNEL_ID=""
+if [ -n "$SLACK_BOT_TOKEN" ]; then
+    while [ -z "$SLACK_CHANNEL_ID" ]; do
+        read -rp "Slack channel ID: " SLACK_CHANNEL_ID
+    done
+fi
+export SLACK_BOT_TOKEN SLACK_CHANNEL_ID
+
+if [ -e experience.json ] || [ -e experience.tmp ] || [ -e memory ]; then
+    read -rp "Permanently delete Iter's saved history and memory/ before starting? [y/N] " reset_iter_state
+    case "$reset_iter_state" in
+        [Yy]|[Yy][Ee][Ss])
+            rm -f -- experience.json experience.tmp
+            rm -rf -- memory
+            ;;
+    esac
+fi
+
+# Launch Iter
+exec python -u iter.py

@@ -1,0 +1,142 @@
+"""Bridge one Slack channel to Iter using a bot token and the Slack Web API."""
+
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+
+RUNTIME = Path(__file__).resolve().parent / ".runtime" / "slack"
+POLL_SECONDS = 2
+
+
+def _settings():
+    return os.getenv("SLACK_BOT_TOKEN", ""), os.getenv("SLACK_CHANNEL_ID", "").strip()
+
+
+def _api(token, method, *, post=False, **fields):
+    url = f"https://slack.com/api/{method}"
+    headers = {"Authorization": f"Bearer {token}"}
+    data = None
+    if post:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(fields).encode()
+    elif fields:
+        url += "?" + urlencode(fields)
+    with urlopen(Request(url, data=data, headers=headers), timeout=3) as response:
+        result = json.load(response)
+    if not result["ok"]:
+        raise RuntimeError(f"Slack {method}: {result['error']}")
+    return result
+
+
+def receive():
+    token, channel = _settings()
+    if not token or not channel:
+        return ""
+
+    # Iter invokes receive() in a fresh child process on each input poll.
+    owner = os.getppid()
+    inbox = RUNTIME / str(owner)
+    inbox.mkdir(parents=True, exist_ok=True)
+    with (inbox / "worker.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            pass
+        else:
+            subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()), "--worker", str(owner)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                pass_fds=(lock.fileno(),),
+            )
+
+    messages = []
+    for path in sorted(inbox.glob("*.json")):
+        messages.append(json.loads(path.read_text(encoding="utf-8")))
+        path.unlink()
+    return "\n".join(messages)
+
+
+def send(content):
+    token, channel = _settings()
+    if not token or not channel:
+        raise RuntimeError("Slack requires SLACK_BOT_TOKEN and SLACK_CHANNEL_ID")
+    _api(token, "chat.postMessage", post=True, channel=channel, text=f"{content.rstrip()} ⚡")
+
+
+def _owner_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _enqueue(inbox, text):
+    path = inbox / f"{time.time_ns()}.json"
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(text), encoding="utf-8")
+    pending.replace(path)
+
+
+def _history(token, channel, oldest):
+    messages = []
+    fields = {"channel": channel, "oldest": oldest, "limit": 15}
+    while True:
+        page = _api(token, "conversations.history", **fields)
+        messages.extend(page["messages"])
+        cursor = page.get("response_metadata", {}).get("next_cursor")
+        if not cursor:
+            return messages
+        fields["cursor"] = cursor
+
+
+def _worker(owner):
+    token, channel = _settings()
+    inbox = RUNTIME / str(owner)
+    oldest = f"{time.time():.6f}"
+    mention = ""
+    last_error = ""
+    while _owner_alive(owner):
+        next_poll = time.monotonic() + POLL_SECONDS
+        error = ""
+        try:
+            if not mention:
+                identity = _api(token, "auth.test", post=True)
+                mention = f"<@{identity['user_id']}>"
+            for message in sorted(_history(token, channel, oldest), key=lambda item: item["ts"]):
+                if not _owner_alive(owner):
+                    return
+                text = message.get("text", "")
+                if not message.get("bot_id") and not message.get("subtype") and mention in text:
+                    _enqueue(inbox, text.replace(mention, "").strip())
+                oldest = message["ts"]
+        except HTTPError as exc:
+            if exc.code == 429:
+                next_poll = time.monotonic() + max(POLL_SECONDS, int(exc.headers.get("Retry-After", "2")))
+            else:
+                error = f"Slack returned HTTP {exc.code}"
+        except (URLError, TimeoutError, RuntimeError, ValueError) as exc:
+            error = str(exc)
+        if error and error != last_error:
+            _enqueue(inbox, f"[CHANNEL ERROR: {error}]")
+        last_error = error
+        while _owner_alive(owner):
+            remaining = next_poll - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(remaining, 0.5))
+
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--worker":
+    _worker(int(sys.argv[2]))
