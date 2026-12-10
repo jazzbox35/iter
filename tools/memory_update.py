@@ -26,10 +26,10 @@ def run(item_id, text):
     metadata = dict(res["metadatas"][0] or {})
 
     # Generate new embedding (same model as remember.py)
-    client = OpenAI()
+    client = OpenAI(api_key=os.environ["AI_API_KEY"], base_url=os.environ["BASE_URL"])
     embedding_response = client.embeddings.create(
         input=text,
-        model="text-embedding-3-large"
+        model="openai/text-embedding-3-large"
     )
     embedding = embedding_response.data[0].embedding
 

@@ -37,10 +37,21 @@ if [ -n "$SLACK_BOT_TOKEN" ]; then
 fi
 export SLACK_BOT_TOKEN SLACK_CHANNEL_ID
 
-if [ -e experience.json ] || [ -e experience.tmp ] || [ -e memory ]; then
-    read -rp "Permanently delete Iter's saved history and memory/ before starting? [y/N] " reset_iter_state
+if [ -e experience.json ] || [ -e experience.tmp ] || [ -e memory ] || [ -d "$HOME/PeTTa/chroma_db" ]; then
+    read -rp "Permanently reset Iter's saved history, memory/, and the shared PeTTa Chroma 'memories' collection? [y/N] " reset_iter_state
     case "$reset_iter_state" in
         [Yy]|[Yy][Ee][Ss])
+            python - <<'PY'
+from pathlib import Path
+
+import chromadb
+
+db_path = Path.home() / "PeTTa" / "chroma_db"
+client = chromadb.PersistentClient(path=str(db_path))
+if any(collection.name == "memories" for collection in client.list_collections()):
+    client.delete_collection(name="memories")
+client.get_or_create_collection(name="memories", embedding_function=None)
+PY
             rm -f -- experience.json experience.tmp
             rm -rf -- memory
             ;;

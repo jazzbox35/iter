@@ -8,10 +8,10 @@ DESCRIPTION = "Query the PeTTa chroma_db for similar memories by text. Returns m
 
 def run(query, k=5):
     # Get embedding
-    client = OpenAI()
+    client = OpenAI(api_key=os.environ["AI_API_KEY"], base_url=os.environ["BASE_URL"])
     embedding_response = client.embeddings.create(
         input=query,
-        model="text-embedding-3-large"
+        model="openai/text-embedding-3-large"
     )
     query_embedding = embedding_response.data[0].embedding
     

@@ -52,10 +52,10 @@ def run(text, provenance_type="observed"):
     if existing_id:
         return f"REMEMBER-DUPLICATE: identical memory already stored as {existing_id}; not re-storing"
 
-    client = OpenAI()
+    client = OpenAI(api_key=os.environ["AI_API_KEY"], base_url=os.environ["BASE_URL"])
     embedding_response = client.embeddings.create(
         input=text,
-        model="text-embedding-3-large"
+        model="openai/text-embedding-3-large"
     )
     embedding = embedding_response.data[0].embedding
 
