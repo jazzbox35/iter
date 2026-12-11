@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!LICENSE
+!iter.py
+!tui.py
+!utils.py
+!launch-iter.sh
+!prompt.txt
+!reprogramming.txt
+!channels/
+!channels/*.py
+!tools/
+!tools/*.py
+!transformations/
+!transformations/*.py
