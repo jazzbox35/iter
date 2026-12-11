@@ -29,7 +29,7 @@ def _api(token, method, *, post=False, **fields):
         data = json.dumps(fields).encode()
     elif fields:
         url += "?" + urlencode(fields)
-    with urlopen(Request(url, data=data, headers=headers), timeout=3) as response:
+    with urlopen(Request(url, data=data, headers=headers), timeout=15) as response:
         result = json.load(response)
     if not result["ok"]:
         raise RuntimeError(f"Slack {method}: {result['error']}")
