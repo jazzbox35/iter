@@ -1,0 +1,5 @@
+DESCRIPTION="Cold-start-safe GitHub SSH access: install key as ~/.ssh/id_github, pin github.com host keys, verify with BatchMode, and clone/push using a non-hardcoded repo dir (e.g. ~/Github_shared_repo)."
+
+This folder contains:
+- SSH_SETUP_AND_FIX.md: non-interactive SSH setup + troubleshooting for `error in libcrypto` key-type mismatch.
+- REPO_CLONE_AND_PUSH_OVER_SSH.md: clone/push workflow over SSH using `~/Github_shared_repo`. When set, `GITHUB_REPO_URL` identifies the only repository for this workflow.

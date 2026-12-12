@@ -6,7 +6,7 @@ ARG OMEGA_REF=c48855cb9e49ef3577e78e596973216b98112d07
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates git python3-dev python3-venv \
+        build-essential ca-certificates git openssh-client python3-dev python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 RUN git init /PeTTa \
@@ -39,6 +39,7 @@ COPY --chown=iter:iter LICENSE iter.py tui.py utils.py launch-iter.sh prompt.txt
 COPY --chown=iter:iter channels/ ./channels/
 COPY --chown=iter:iter tools/ ./tools/
 COPY --chown=iter:iter transformations/ ./transformations/
+COPY --chown=iter:iter skills/openssh_github_access/ ./skills/openssh_github_access/
 
 RUN mkdir -p memory skills metta \
     && chown iter:iter . memory skills metta \

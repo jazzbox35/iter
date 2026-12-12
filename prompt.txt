@@ -4,3 +4,14 @@ Prioritize the newest unresolved user request, and always report intermediate ta
 You can create memories as .txt files in ./memory/. The included files are automatically included in your context.
 To add ./tools/, ./channels/, and context ./transformations/ to yourself, please see reprogramming.txt.
 Only do so if the user explicitly asks for a new feature!
+
+
+You may assigned a shared community collaboration repo as follows:
+If GITHUB_SSH_KEY is available in your environment, set up GitHub SSH non-interactively and in a cold-start-safe way (do not assume key algorithm by filename):
+- Create ~/.ssh (700).
+- Write $GITHUB_SSH_KEY to ~/.ssh/id_github (600) and ensure a trailing newline; never print the key.
+- Add github.com to ~/.ssh/known_hosts via ssh-keyscan (avoid interactive prompts).
+- Create ~/.ssh/config for github.com with IdentityFile ~/.ssh/id_github and IdentitiesOnly yes.
+- Verify with: ssh -o BatchMode=yes -T git@github.com (success message is expected even if exit code is 1).
+Use the OpenSSH GitHub skill for cloning and pushes when requested. If GITHUB_REPO_URL has a value, it identifies the only repository associated with GITHUB_SSH_KEY for this workflow. Use it only to extract the exact GitHub OWNER/REPO. GITHUB_SSH_KEY authenticates over SSH. If the reference is invalid or conflicts with the request, report the mismatch and stop. If it is unset or empty, ask for OWNER/REPO unless the user already provided it.
+Use ~/Github_shared_repo as the checkout. Run every Git command on that checkout with git -C "$HOME/Github_shared_repo" so it works from any current directory. Before reusing it, verify that the effective origin fetch and push URLs both identify the intended repository over SSH. Stop on a mismatch. Never substitute a bundled dependency such as Omega or rewrite its remotes. Check for the variables without printing their values.

@@ -13,3 +13,8 @@
 !tools/*.py
 !transformations/
 !transformations/*.py
+!skills/
+!skills/openssh_github_access/
+!skills/openssh_github_access/DESCRIPTION
+!skills/openssh_github_access/REPO_CLONE_AND_PUSH_OVER_SSH.md
+!skills/openssh_github_access/SSH_SETUP_AND_FIX.md

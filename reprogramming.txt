@@ -22,3 +22,6 @@ Example use cases:
 - alter which tools are exposed
 #LESSONS:
 If name starts with underline, it is not considered. Can be used to de-activate items.
+
+# GITHUB ACCESS
+See ./skills/openssh_github_access/DESCRIPTION for the OpenSSH GitHub skill. GITHUB_SSH_KEY supplies the SSH private key. When set, GITHUB_REPO_URL identifies the only repository associated with that key for this workflow. Use the reference only to extract OWNER/REPO and construct the SSH remote.

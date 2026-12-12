@@ -1,5 +1,7 @@
 # Iter Docker startup
 
+Run a hive of Iter bots in separate Docker containers. Give the bots a shared GitHub collaboration repo so they can exchange work through commits and branches.
+
 ## Clone and build
 
 ```bash
@@ -8,11 +10,27 @@ cd iter
 docker build -t iter .
 ```
 
+## Configure the shared collaboration repo
+
+Use the same `GITHUB_REPO_URL` in each bot's `docker run` command to point the hive at the shared collaboration repo. Bots fetch updates from GitHub and push committed changes when asked.
+
+`GITHUB_REPO_URL` identifies the collaboration repo. Iter reads its owner and repo name to construct an SSH remote. Set `GITHUB_SSH_KEY` to the contents of an SSH private key authorized for that repo and usable without an interactive passphrase prompt. Bots that push need write access.
+
+### Create a GitHub deploy key
+
+The following command creates a public and private key for the shared collaboration repo. Press Enter at both passphrase prompts so Iter can connect unattended.
+
+```bash
+ssh-keygen -t ecdsa -b 384 -C "your_email@example.com"
+```
+
+1. **Public key (`github_deploy_key.pub`).** On GitHub, open the shared collaboration repo and go to **Settings → Deploy keys → Add deploy key**. Paste the contents of the `.pub` file, give the key a title, and enable **Allow write access** if the bots will push. Then click **Add key**. [GitHub deploy key instructions](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys#deploy-keys)
+2. **Private key **  Place in the "docker run" command.
+
+
 ## Run one container per bot
 
-Run as many bots as desired by repeating the `docker run` command with a separate container for each bot.
-
-Replace the placeholders with your OpenRouter API key, each bot's Slack bot token, and the Slack channel ID it should monitor. Invite each bot to its configured channel. The bots can share an OpenRouter key and a Slack channel. Use a different container name, Slack bot token, and Chroma volume for each bot.
+Repeat the `docker run` command for each bot. Use a different container name, Slack bot token, and Chroma volume for each one. Bots can share an OpenRouter API key and a Slack channel. Replace the placeholders and invite each bot to its configured channel.
 
 ### Artemis
 
@@ -21,6 +39,8 @@ docker run -d --init --name artemis \
   -e AI_API_KEY=YOUR_OPENROUTER_KEY \
   -e SLACK_BOT_TOKEN=ARTEMIS_SLACK_BOT_TOKEN \
   -e SLACK_CHANNEL_ID=ARTEMIS_SLACK_CHANNEL_ID \
+  -e GITHUB_REPO_URL='https://github.com/OWNER/REPO' \
+  -e GITHUB_SSH_KEY="..." \
   -v artemis-chroma:/PeTTa/chroma_db \
   iter
 ```
@@ -32,11 +52,11 @@ docker run -d --init --name second-bot \
   -e AI_API_KEY=YOUR_OPENROUTER_KEY \
   -e SLACK_BOT_TOKEN=SECOND_BOT_SLACK_BOT_TOKEN \
   -e SLACK_CHANNEL_ID=SECOND_BOT_SLACK_CHANNEL_ID \
+  -e GITHUB_REPO_URL='https://github.com/OWNER/REPO' \
+  -e GITHUB_SSH_KEY="..." \
   -v second-bot-chroma:/PeTTa/chroma_db \
   iter
 ```
-
-To keep key and token values out of shell history, load them into your shell environment and pass `-e AI_API_KEY -e SLACK_BOT_TOKEN` without inline values.
 
 ## Check startup
 
@@ -57,3 +77,5 @@ docker start second-bot
 ```
 
 `docker start` reuses the container's environment variables and Chroma volume.
+
+Note: keep an eye on your hive as these commands are only made for finite experiments, and security is not strict. 

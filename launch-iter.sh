@@ -46,6 +46,19 @@ if [ -n "${SLACK_BOT_TOKEN:-}" ] && [ -z "${SLACK_CHANNEL_ID:-}" ]; then
 fi
 export SLACK_BOT_TOKEN SLACK_CHANNEL_ID
 
+if [ -t 0 ] && [ -z "${GITHUB_REPO_URL+x}" ]; then
+    read -rp "GitHub repository reference (Enter to skip): " GITHUB_REPO_URL
+fi
+if [ -t 0 ] && [ -n "${GITHUB_REPO_URL:-}" ] && [ -z "${GITHUB_SSH_KEY:-}" ]; then
+    read -rp "GitHub SSH private key file: " github_key_file
+    if [ ! -f "$github_key_file" ] || [ ! -r "$github_key_file" ] || [ ! -s "$github_key_file" ]; then
+        echo "Provide a readable, nonempty GitHub SSH private key file." >&2
+        exit 1
+    fi
+    GITHUB_SSH_KEY=$(cat -- "$github_key_file")
+fi
+export GITHUB_REPO_URL GITHUB_SSH_KEY
+
 if [ -t 0 ] && { [ -e experience.json ] || [ -e experience.tmp ] || [ -e memory ] || [ -d "$HOME/PeTTa/chroma_db" ]; }; then
     read -rp "Permanently reset Iter's saved history, memory/, and the shared PeTTa Chroma 'memories' collection? [y/N] " reset_iter_state
     case "$reset_iter_state" in
