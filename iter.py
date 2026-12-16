@@ -31,6 +31,7 @@ SLOW_STEP_DELAY = int(os.getenv("SLOW_STEP_DELAY", "1"))
 ERROR_RECOVERY_TIME = float(os.getenv("ERROR_RECOVERY_TIME", "1"))
 RETURN_VALUE_PRESERVE = int(os.getenv("RETURN_VALUE_PRESERVE", "0"))
 RETURN_VALUE_PRESERVE_MESSAGES = int(os.getenv("RETURN_VALUE_PRESERVE_MESSAGES", "10"))
+IMAGE_PRESERVE_MESSAGES = int(os.getenv("IMAGE_PRESERVE_MESSAGES", "10"))
 DEFAULT_DELAY = float(os.getenv("DEFAULT_DELAY", "0"))
 MAX_TOKENS = int(os.getenv("MAX_TOKENS", "5000"))
 INIT_WAIT = float(os.getenv("INIT_WAIT", "10"))
@@ -43,7 +44,6 @@ BACKUP_MODEL = os.getenv("LLM_BACKUP_MODEL", "")
 BASE_URL = os.getenv("BASE_URL", "http://192.168.64.1:2277/v1")
 API_KEY = os.getenv("AI_API_KEY", "dummy")
 TOOL_CHOICE = os.getenv("TOOL_CHOICE", "auto")
-
 
 # --------------------------------------------------------------------
 # 1. Dynamic execution:
@@ -67,8 +67,12 @@ def dynamic_worker():
                 description = description[:MAX_TOOL_DESCRIPTION_CHARS] + " [DESCRIPTION TRUNCATED]"
             result = {"description": description, "parameters": [parameter.name for parameter in parameters]}
         else:
-            result = getattr(module, function)(*payload.get("args", []), **payload.get("kwargs", {}))
-            if function != "transform" and result is not None:
+            callback = getattr(module, function)
+            kwargs = payload.get("kwargs", {})
+            if function == "receive" and "experience" not in inspect.signature(callback).parameters:
+                kwargs.pop("experience", None)
+            result = callback(*payload.get("args", []), **kwargs)
+            if function != "transform" and result is not None and not (function == "receive" and isinstance(result, dict)):
                 result = str(result)
         output = {"ok": True, "result": result}
     except BaseException as error:
@@ -77,7 +81,6 @@ def dynamic_worker():
         result_path.write_text(json.dumps(output, ensure_ascii=False))
     except BaseException as error:
         result_path.write_text(json.dumps({"ok": False, "error": f"Result serialization failed: {type(error).__name__}: {error}"}, ensure_ascii=False))
-
 
 def invoke_dynamic(path, function, /, *args, **kwargs):
     result_fd, result_file = tempfile.mkstemp(prefix="iter-result-", suffix=".json")
@@ -118,7 +121,6 @@ def invoke_dynamic(path, function, /, *args, **kwargs):
             except FileNotFoundError:
                 pass
 
-
 if len(sys.argv) > 1 and sys.argv[1] == "--invoke":
     dynamic_worker()
     sys.exit(0)
@@ -129,9 +131,29 @@ if len(sys.argv) > 1 and sys.argv[1] == "--invoke":
 def get_current_time():
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
+def prefix_message(message, prefix):
+    content = message.get("content")
+    if message.get("role") != "user":
+        raise ValueError("Channel message must have role 'user'")
+    if isinstance(content, str):
+        return {**message, "content": prefix + content}
+    if not isinstance(content, list) or not content or any(
+        not isinstance(part, dict) or not isinstance(part.get("type"), str)
+        or (part["type"] == "text" and not isinstance(part.get("text"), str))
+        for part in content
+    ):
+        raise ValueError("Channel message must contain text or a list of content parts")
+    return {**message, "content": [{"type": "text", "text": prefix}] + content}
 
-def receive():
+def message_text(message):
+    content = message["content"]
+    if isinstance(content, str):
+        return content
+    return "\n".join(part["text"] if part["type"] == "text" else "[" + part["type"] + "]" for part in content)
+
+def receive(experience, channel_errors):
     events = []
+    user_task = False
     # The fullscreen TUI owns stdin; collect its completed input lines.
     if tui.terminal_ui_active():
         while True:
@@ -139,31 +161,49 @@ def receive():
             if not line:
                 break
             events.append("[terminal] " + line)
+            user_task = True
     paths = [path for path in sorted(Path("channels").glob("*.py")) if not path.name.startswith("_")]
     for path in paths:
         if tui.terminal_ui_active() and path.stem == "terminal":
             continue  # Avoid a competing stdin reader.
         try:
-            result = invoke_dynamic(path, "receive")
+            result = invoke_dynamic(path, "receive", experience=experience)
             if not result["ok"]:
                 raise RuntimeError(result["error"])
             event = result["result"]
-            if event:
-                events.append("[" + path.stem + "] " + str(event))
+            starts_task = True
+            if isinstance(event, dict) and "message" in event:
+                starts_task = event.get("user_task", True)
+                if not isinstance(starts_task, bool):
+                    raise ValueError("user_task must be a boolean")
+                event = event["message"]
+            if event is None or event == "":
+                continue
+            prefix = "[" + path.stem + "] "
+            if isinstance(event, dict):
+                events.append(prefix_message(event, prefix))
+            elif isinstance(event, str):
+                events.append(prefix + event)
+            else:
+                raise ValueError("Channel must return text or a user message")
+            user_task = user_task or starts_task
         except Exception as error:
-            events.append(f"[CHANNEL ERROR in {path}: {type(error).__name__}: {error}. Repair {path} if needed.]")
-    return "\n".join(events)
+            channel_errors.append(f"[CHANNEL ERROR in {path}: {type(error).__name__}: {error}. Repair {path} if needed.]")
+    if events and all(isinstance(event, str) for event in events):
+        events = ["\n".join(events)]
+    return ([{"role": "user", "content": event} if isinstance(event, str) else event
+             for event in events], user_task)
 
-
-def slow_wait_for_input():
+def slow_wait_for_input(experience, channel_errors):
     tui.wait(SLOW_STEP_DELAY)
+    events = []
     for second in range(SLOW_STEP_DELAY):
         time.sleep(1)
-        event_append = receive()
-        if event_append:
-            return event_append
-    return ""
-
+        received, user_task = receive(experience, channel_errors)
+        events.extend(received)
+        if user_task:
+            return events, True
+    return events, False
 
 def save_experience(experience):
     with open("experience.tmp", "w", encoding="utf-8") as file:
@@ -188,13 +228,11 @@ def load_tools():
             errors.append(f"[TOOL ERROR in {path}: {type(error).__name__}: {error}. Repair {path} if needed.]")
     return inops, len(paths) - MAX_TOOLS, "\n".join(errors)
 
-
 def native_tools(inops):
     tools = []
     for name, (path, description, parameters) in inops.items():
         tools.append({"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": { parameter: { "type": "string" } for parameter in parameters }, "required": [parameter for parameter in parameters], "additionalProperties": False}}})
     return tools
-
 
 def load_transformation_descriptions():
     paths = sorted(path for path in Path("transformations").glob("*.py") if not path.name.startswith("_"))
@@ -208,7 +246,6 @@ def load_transformation_descriptions():
             entries.append(f"{path.stem}: [DESCRIPTION MISSING]")
     return "\n".join(entries), active_paths, max(0, len(paths) - MAX_CONTEXT_TRANSFORMATIONS)
 
-
 def apply_transformation(messages, tools, paths):
     errors = []
     for path in paths:
@@ -220,7 +257,6 @@ def apply_transformation(messages, tools, paths):
         except Exception as error:
             errors.append(f"[RUNTIME ERROR in {path}: {type(error).__name__}: {error}. Repair {path} if needed.]")
     return messages, tools, "\n".join(errors)
-
 
 def load_memory():
     memory_paths = [path for path in sorted(Path("memory").rglob("*")) if path.is_file() and not any(part.startswith("_") for part in path.relative_to("memory").parts)]
@@ -247,7 +283,8 @@ client = openai.OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=LLM_TIMEOUT, 
 time.sleep(INIT_WAIT)
 Path("memory").mkdir(exist_ok=True)
 Path("transformations").mkdir(exist_ok=True)
-post_task_mode, autonomous_steps, new_burst, pending_event_append = False, 0, True, ""
+channel_errors = []
+post_task_mode, autonomous_steps, new_burst, pending_event_append = False, 0, True, ([], False)
 cleanup_interval = MAX_EXPERIENCE_SIZE - RETAIN_EXPERIENCE_SIZE
 cleanup_bucket = -1  # clean once after a restart; the loop then records the bucket from the loaded length
 tui.header(MODEL, SESSION_ID, len(experience)) # Starts Terminal UI
@@ -260,6 +297,14 @@ while True:
                     old_message["content"] = old_message.get("content", "")[:RETURN_VALUE_PRESERVE] + " [TRUNCATED]"
                 for key in ("reasoning", "reasoning_details", "reasoning_content"):
                     old_message.pop(key, None)
+            if i < len(experience) - IMAGE_PRESERVE_MESSAGES and old_message.get("role") == "user":
+                content = old_message.get("content")
+                if isinstance(content, list):
+                    old_message["content"] = [
+                        {"type": "text", "text": "[IMAGE TRUNCATED]"}
+                        if isinstance(part, dict) and part.get("type") == "image_url" else part
+                        for part in content
+                    ]
         cleanup_bucket = current_bucket
     if len(experience) >= MAX_EXPERIENCE_SIZE:
         experience = experience[-RETAIN_EXPERIENCE_SIZE:]
@@ -269,13 +314,18 @@ while True:
     history_checkpoint = len(experience) #before user input
     try:
         time.sleep(DEFAULT_DELAY)
-        event_append = pending_event_append or receive()
+        event_append, user_task = pending_event_append
+        if not user_task:
+            received, user_task = receive(experience, channel_errors)
+            event_append = event_append + received
         if event_append:
-            autonomous_steps, new_burst, post_task_mode = 0, False, False
-            tui.incoming(event_append)
-            experience += [{"role": "user", "content": "Step " + get_current_time() + ": " + event_append}]
+            tui.incoming("\n".join(message_text(event) for event in event_append))
+            timestamp = "Step " + get_current_time() + ": "
+            experience.extend(prefix_message(event, timestamp) for event in event_append)
             save_experience(experience)
-            pending_event_append = ""
+            pending_event_append = ([], False)
+        if user_task:
+            autonomous_steps, new_burst, post_task_mode = 0, False, False
             base_temporary_message = []
         elif new_burst:
             post_task_mode, new_burst = True, False
@@ -286,6 +336,11 @@ while True:
         else:
             base_temporary_message = [{"role": "user", "content": "Step " + get_current_time() + ": [NO ADDITIONAL USER INPUT. CONTINUE THE CURRENT USER TASK.]"}]
         history_checkpoint = len(experience) #as we want not to loose user input even when exception
+        if channel_errors:
+            error_message = "\n".join(dict.fromkeys(channel_errors))
+            tui.error("CHANNEL !", error_message)
+            base_temporary_message += [{"role": "user", "content": error_message}]
+            channel_errors.clear()
         retry_message = None
         while True:
             temporary_message = list(base_temporary_message)
@@ -362,14 +417,14 @@ while True:
             tui.tool_call(tool_name, tool_arguments, ret, failed)
         history_checkpoint = len(experience) #tool calls succeeded, even on later exception we won't unroll them
         save_experience(experience)
-        autonomous_steps = 0 if event_append else autonomous_steps + 1
+        autonomous_steps = 0 if user_task else autonomous_steps + 1
         called_nop = any(call.function.name == "nop" for call in message.tool_calls)
         if called_nop:
             new_burst, autonomous_steps = True, 0
-            pending_event_append = slow_wait_for_input()
+            pending_event_append = slow_wait_for_input(experience, channel_errors)
         elif autonomous_steps >= MAX_FAST_STEPS:
             autonomous_steps = 0
-            pending_event_append = slow_wait_for_input()
+            pending_event_append = slow_wait_for_input(experience, channel_errors)
     except KeyboardInterrupt:
         tui.stopped()
         break
