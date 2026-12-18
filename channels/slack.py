@@ -12,6 +12,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+import requests
+
 
 RUNTIME = Path(__file__).resolve().parent / ".runtime" / "slack"
 POLL_SECONDS = 2
@@ -73,7 +75,24 @@ def send(content):
     token, channel = _settings()
     if not token or not channel:
         raise RuntimeError("Slack requires SLACK_BOT_TOKEN and SLACK_CHANNEL_ID")
-    _api(token, "chat.postMessage", post=True, channel=channel, text=f"{content.rstrip()} ⚡")
+    text = f"{content.rstrip()} ⚡"
+    result = _api(token, "chat.postMessage", post=True, channel=channel, text=text)
+    try:
+        message = result.get("message") or {}
+        name = os.getenv("ITERBOTS_AGENT_NAME") or (message.get("bot_profile") or {}).get("name") or message.get("username")
+        if not name and message.get("user"):
+            name, _ = _user_details(token, message["user"], {})
+        if not name:
+            name = _api(token, "auth.test", post=True).get("user")
+        if not name:
+            raise RuntimeError("Slack returned no sender name")
+        requests.post(
+            os.getenv("ITERBOTS_CHAT_URL", "http://localhost:8080/messages"),
+            json={"agentname": name, "text": text},
+            timeout=(3, 65) if os.getenv("ITERBOTS_CHAT_URL") else 5,
+        ).raise_for_status()
+    except (requests.RequestException, URLError, TimeoutError, RuntimeError, ValueError, KeyError) as exc:
+        return f"Slack message sent. Transcript delivery unconfirmed ({exc}). Do not resend to Slack."
 
 
 def _owner_alive(pid):

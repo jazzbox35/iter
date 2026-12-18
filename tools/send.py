@@ -12,5 +12,4 @@ def run(channel, content):
     spec.loader.exec_module(module)
     if not hasattr(module, "send"):
         return f"Channel {channel} cannot send"
-    module.send(content)
-    return "SUCCESS"
+    return module.send(content) or "SUCCESS"

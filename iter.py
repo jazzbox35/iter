@@ -98,8 +98,13 @@ def invoke_dynamic(path, function, /, *args, **kwargs):
             start_new_session=not inherit_stdin,
             close_fds=True
         )
+        timeout = DYNAMIC_TIMEOUT
+        # Slack posts wait for the transcript referee after Slack acknowledges delivery.
+        if (Path(path).name == "send.py" and function == "run"
+                and kwargs.get("channel") == "slack" and os.getenv("ITERBOTS_CHAT_URL")):
+            timeout = max(timeout, 90)
         try:
-            process.wait(timeout=DYNAMIC_TIMEOUT)
+            process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             if inherit_stdin:
                 process.kill()
@@ -109,7 +114,7 @@ def invoke_dynamic(path, function, /, *args, **kwargs):
                 except ProcessLookupError:
                     pass
             process.wait()
-            return {"ok": False, "error": f"TIMEOUT after {DYNAMIC_TIMEOUT}s"}
+            return {"ok": False, "error": f"TIMEOUT after {timeout}s"}
         try:
             return json.loads(Path(result_file).read_text())
         except Exception:

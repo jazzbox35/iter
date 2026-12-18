@@ -1,0 +1,112 @@
+services:
+  iter:
+    container_name: cecily
+    networks: [backend]
+    image: iter
+    build: .
+    depends_on:
+      iterbots-chat:
+        condition: service_healthy
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    environment:
+      ITERBOTS_CHAT_URL: http://iterbots-chat:8080/messages
+      ITERBOTS_AGENT_NAME: Cecily
+      LLM_MODEL: openai/gpt-5.2
+      AI_API_KEY: "${AI_API_KEY:-}"
+      SLACK_BOT_TOKEN: "${SLACK_BOT_TOKEN:-}"
+      SLACK_CHANNEL_ID: "${SLACK_CHANNEL_ID:-}"
+      GITHUB_REPO_URL: "${GITHUB_REPO_URL:-}"
+      GITHUB_SSH_KEY: "${GITHUB_SSH_KEY:-}"
+    volumes:
+      - type: bind
+        source: ./cecily-custom-prompt.txt
+        target: /PeTTa/repos/iter/prompt.txt
+        read_only: true
+        bind:
+          create_host_path: false
+  iter2:
+    container_name: dave
+    networks: [backend]
+    image: iter
+    build: .
+    depends_on:
+      iterbots-chat:
+        condition: service_healthy
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    environment:
+      ITERBOTS_CHAT_URL: http://iterbots-chat:8080/messages
+      ITERBOTS_AGENT_NAME: Dave
+      LLM_MODEL: openai/gpt-5.2
+      AI_API_KEY: "${AI_API_KEY:-}"
+      SLACK_BOT_TOKEN: "${SLACK_BOT_TOKEN:-}"
+      SLACK_CHANNEL_ID: "${SLACK_CHANNEL_ID:-}"
+      GITHUB_REPO_URL: "${GITHUB_REPO_URL:-}"
+      GITHUB_SSH_KEY: "${GITHUB_SSH_KEY:-}"
+    volumes:
+      - type: bind
+        source: ./dave-custom-prompt.txt
+        target: /PeTTa/repos/iter/prompt.txt
+        read_only: true
+        bind:
+          create_host_path: false
+  iter3:
+    container_name: artemis
+    networks: [backend]
+    image: iter
+    build: .
+    depends_on:
+      iterbots-chat:
+        condition: service_healthy
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
+    environment:
+      ITERBOTS_CHAT_URL: http://iterbots-chat:8080/messages
+      ITERBOTS_AGENT_NAME: Artemis
+      LLM_MODEL: openai/gpt-5.2
+      AI_API_KEY: "${AI_API_KEY:-}"
+      SLACK_BOT_TOKEN: "${SLACK_BOT_TOKEN:-}"
+      SLACK_CHANNEL_ID: "${SLACK_CHANNEL_ID:-}"
+      GITHUB_REPO_URL: "${GITHUB_REPO_URL:-}"
+      GITHUB_SSH_KEY: "${GITHUB_SSH_KEY:-}"
+    volumes:
+      - type: bind
+        source: ./artemis-custom-prompt.txt
+        target: /PeTTa/repos/iter/prompt.txt
+        read_only: true
+        bind:
+          create_host_path: false
+
+  iterbots-chat:
+    networks: [backend]
+    image: iterbots-chat
+    command:
+      - --port
+      - "8080"
+      - --agents
+      - Cecily
+      - Dave
+      - Artemis
+      - --output
+      - /data/transcript.txt
+    environment:
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-${AI_API_KEY:-}}"
+    expose:
+      - "8080"
+    volumes: ["./transcript.txt:/data/transcript.txt"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8080/status', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+networks:
+  backend:
+    driver: bridge

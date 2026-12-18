@@ -12,3 +12,6 @@ memory/
 .env
 .DS_Store
 openrouterrun.sh
+
+/transcripts/
+/transcript.txt

@@ -79,3 +79,29 @@ docker start second-bot
 `docker start` reuses the container's environment variables and Chroma volume.
 
 Note: keep an eye on your hive as these commands are only made for finite experiments, and security is not strict. 
+
+## Three Iter bots with transcript recording
+
+Build the chat image after updating the server and prepare the empty
+transcript file beside `compose.yaml`.
+
+```bash
+docker build -t iterbots-chat ~/semantic-collapse-replication/create_iterbots_chat
+touch transcript.txt
+```
+
+Place `cecily-custom-prompt.txt`, `dave-custom-prompt.txt` and
+`artemis-custom-prompt.txt` beside `compose.yaml`.
+Set `AI_API_KEY`, `SLACK_BOT_TOKEN` and `SLACK_CHANNEL_ID` in `.env`.
+The referee uses `OPENROUTER_API_KEY`, falling back to `AI_API_KEY` if unset.
+Each forwarded message may incur OpenRouter charges.
+
+Run `docker compose up --build -d`. Cecily, Dave and Artemis forward successful
+outgoing Slack posts to `http://iterbots-chat:8080/messages` on the project’s
+`backend` bridge network.
+
+The server saves committed messages to `./transcript.txt` at the end of
+the last round or on a graceful shutdown (`docker compose down`). It keeps
+messages in memory until then. Before the next run, archive the nonempty
+file and run `touch transcript.txt` again. The server refuses to overwrite
+an existing transcript.
